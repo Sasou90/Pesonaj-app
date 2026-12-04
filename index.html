@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ht"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pèsonaj k ap pale 2</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#111118">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#111118;--fg:#f1eee6;--card:#22222c;--ac:#fb923c;--bd:#3a3a48;--mut:#9a9aa8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+#cv{display:block;margin:0 auto;max-width:100%;max-height:58vh;aspect-ratio:9/16;background:#000;touch-action:manipulation}
+#ctl{padding:8px;max-width:560px;margin:0 auto}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+select,button,input[type=text]{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px}
+select{flex:1;min-width:0}
+button{cursor:pointer}
+button.p{background:var(--ac);color:#111;font-weight:700;border-color:var(--ac)}
+button.r{background:#a02828;border-color:#a02828}
+#st{font-size:13px;color:var(--mut);min-height:34px;word-break:break-word}
+#st.err{color:#ff8080}
+details{background:var(--card);border:1px solid var(--bd);border-radius:10px;margin:6px 0;padding:6px 10px}
+summary{padding:6px 0;cursor:pointer;font-weight:700}
+.par{display:flex;align-items:center;gap:8px;margin:6px 0}
+.par label{flex:0 0 42%;font-size:13px}
+.par input[type=range]{flex:1;min-width:0}
+.par output{flex:0 0 46px;text-align:right;font-size:12px;color:var(--mut)}
+#lien a{color:var(--ac);font-weight:700}
+</style></head><body>
+<canvas id="cv" width="720" height="1280"></canvas>
+<div id="ctl">
+<div class="row"><select id="foto"></select><select id="mod"><option value="1">1 moun</option><option value="2">2 moun (duo)</option></select></div>
+<div class="row"><select id="vwa"></select></div>
+<div class="row">
+<button class="p" id="bj">▶ Jwe</button>
+<button id="bk">⌖ Kalibre</button>
+<button id="br">↻ Rechaje</button>
+<label style="display:flex;align-items:center;gap:6px;padding:6px"><input type="checkbox" id="rec"> Anrejistre videyo</label>
+</div>
+<div id="st">Ap chaje...</div>
+<div id="lien"></div>
+<div id="locbox" style="display:none">
+<div class="row"><button class="p" id="badd">📁 Ajoute fichye (foto, vwa, tèks, fon)</button><button id="bexp">⬇ Ekspòte reglaj + kalibrasyon</button></div>
+<input type="file" id="fadd" multiple style="display:none">
+<details><summary>🗂 Fichye ki nan app la</summary><div id="flis"></div></details></div>
+<details id="pan"><summary>⚙ Paramèt (reglaj.py)</summary><div id="pbody"></div>
+<div class="row"><button class="p" id="bs">💾 Sove nan reglaj.py</button></div></details>
+<details><summary>ℹ Kijan pou sèvi ak li</summary>
+<p style="font-size:13px;color:var(--mut)">1) Chwazi foto a. 2) <b>Kalibre</b>: tape bouch, je goch, je dwat (apre sa min/pye, ba wouj anwo = sote). 3) Chwazi vwa a (WAV, MP3, M4A mache). 4) <b>Jwe</b>. Menm fichye ak Pydroid3: reglaj.py, calibrage.json, membres.json, duo.json, non.txt (soutit).</p></details>
+</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const DEF={OUVRI:0.22,LARJ:1.0,AVANCE:150,SYNC_LIE:true,BOUCH_DEC:0,ADAPT:false,REAKSYON:0.85,ANGLE:1.0,NOD:1.5,
+BLINK_MIN:1000,BLINK_MAX:2500,KLIYO_TAN:220,KLIYO_LAJ:1.0,KLIYO_WO:1.0,YEUX_DY:0.0,YEUX_DEBUG:false,KLIYO_TES:false,
+FORM:true,DAN:false,LANG:true,BOUCH_FON:false,BOUCH_KOUL:[120,40,50],
+AMBIANS:true,GRAIN:28,VIGNET:200,FLICK:true,TEINT:[45,0,0],FON:true,
+SOUTIT:true,SOUTIT_KOUL:[255,215,0],SOUTIT_AKTIF:[255,255,255],SOUTIT_GWOSE:54,SOUTIT_MO:4,SOUTIT_Y:0.74,SOUTIT_AVANCE:250,SOUTIT_VIT:1.0,
+MEMBRE:true,MEMBRE_FOS:1.0,MEMBRE_LARJ:0.45,MEMBRE_ANSANM:true,MEMBRE_MIWA:false,MEMBRE_ALFA:230,MEMBRE_FLOU:5,
+EMOSYON:"nomal",EMO_FOS:1.0,DUO_KOUL1:[255,215,0],DUO_KOUL2:[110,220,255],DUO_REAKSYON:false};
+let S=Object.assign({},DEF);
+let CAL={},MEMB={},DUO={},LIS={images:[],wavs:[],txts:[],fons:[]};
+const cv=$("cv"),cx=cv.getContext("2d");
+const mk=(w,h)=>{const c=document.createElement("canvas");c.width=Math.max(1,w|0);c.height=Math.max(1,h|0);return c;};
+let actx=null,playing=false,kal=null,raf=0,changed={};
+const stat=(t,err)=>{const e=$("st");e.textContent=t;e.className=err?"err":"";};
+
+/* ---------- reglaj.py ---------- */
+function pyVal(v){v=v.trim();if(v==="True")return true;if(v==="False")return false;if(v==="None")return null;
+if(/^[-+]?\d+(\.\d*)?([eE][-+]?\d+)?$/.test(v))return parseFloat(v);
+let m=v.match(/^[\(\[](.*)[\)\]]$/);if(m)return m[1].split(",").map(x=>x.trim()).filter(x=>x!=="").map(pyVal);
+m=v.match(/^(['"])(.*)\1$/);if(m)return m[2];return v;}
+function parseReglaj(txt){const o={};for(const l of txt.split(/\r?\n/)){const m=l.match(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/);if(!m)continue;
+let v=m[2],q=null,cut=-1;for(let i=0;i<v.length;i++){const c=v[i];if(q){if(c===q)q=null;}else if(c==='"'||c==="'")q=c;else if(c==="#"){cut=i;break;}}
+if(cut>=0)v=v.slice(0,cut);o[m[1]]=pyVal(v);}return o;}
+
+/* ---------- fichye pataje (sèvè Pydroid3 OSWA stokaj lokal app la) ---------- */
+let MODE=null;
+const enc=n=>encodeURIComponent(n);
+const DB={db:null,
+open(){return new Promise((ok,ko)=>{if(DB.db)return ok(DB.db);const r=indexedDB.open("pp2",1);
+r.onupgradeneeded=()=>{r.result.createObjectStore("files",{keyPath:"name"});r.result.createObjectStore("meta",{keyPath:"name"});};
+r.onsuccess=()=>{DB.db=r.result;ok(DB.db);};r.onerror=()=>ko(r.error||new Error("IndexedDB pa mache"));});},
+async run(mode,fn){const db=await DB.open();return new Promise((ok,ko)=>{const t=db.transaction(["files","meta"],mode);const rq=fn(t.objectStore("files"),t.objectStore("meta"));
+t.oncomplete=()=>ok(rq&&rq.result);t.onerror=()=>ko(t.error);t.onabort=()=>ko(t.error);});},
+put(name,blob){return DB.run("readwrite",(f,m)=>{f.put({name,blob});return m.put({name,t:Date.now(),size:blob.size||0});});},
+get(name){return DB.run("readonly",f=>f.get(name));},
+all(){return DB.run("readonly",(f,m)=>m.getAll());},
+del(name){return DB.run("readwrite",(f,m)=>{f.delete(name);return m.delete(name);});}};
+async function detect(){MODE="local";try{const r=await fetch("/api/lis?t="+Date.now(),{cache:"no-store"});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.images)){MODE="server";return j;}}}catch(e){}return null;}
+async function getTxt(n){if(MODE==="server"){const r=await fetch("/"+enc(n)+"?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error(n+" pa jwenn");return r.text();}
+const r=await DB.get(n);if(!r)throw new Error(n+" pa jwenn");return await r.blob.text();}
+async function getBin(n){if(MODE==="server")return await (await fetch("/"+enc(n)+"?t="+Date.now(),{cache:"no-store"})).arrayBuffer();
+const r=await DB.get(n);if(!r)throw new Error(n+" pa jwenn");return await r.blob.arrayBuffer();}
+async function urlOf(n){if(MODE==="server")return "/"+enc(n);const r=await DB.get(n);if(!r)throw new Error(n+" pa jwenn");return URL.createObjectURL(r.blob);}
+async function getJson(n){try{return JSON.parse(await getTxt(n));}catch(e){return {};}}
+async function postJson(n,obj){if(MODE==="server"){const r=await fetch("/api/sove/"+enc(n),{method:"POST",body:JSON.stringify(obj)});if(!r.ok)throw new Error("Pa ka sove "+n);return;}
+await DB.put(n,new Blob([JSON.stringify(obj)],{type:"application/json"}));}
+async function saveReglaj(ch){if(MODE==="server"){const r=await fetch("/api/reglaj",{method:"POST",body:JSON.stringify(ch)});if(!r.ok)throw new Error("erè sèvè");return;}
+let txt="";try{txt=await getTxt("reglaj.py");}catch(e){}
+const fmt=v=>typeof v==="boolean"?(v?"True":"False"):typeof v==="number"?String(v):Array.isArray(v)?"("+v.map(fmt).join(", ")+")":JSON.stringify(String(v));
+const L=txt?txt.split(/\r?\n/):[];const done=new Set();
+for(let i=0;i<L.length;i++){const m=L[i].match(/^(\s*)([A-Z][A-Z0-9_]*)(\s*=\s*)(.*?)(\s*#.*)?$/);if(m&&(m[2] in ch)){L[i]=m[1]+m[2]+m[3]+fmt(ch[m[2]])+(m[5]||"");done.add(m[2]);}}
+for(const k in ch){if(!done.has(k)&&/^[A-Z][A-Z0-9_]*$/.test(k))L.push(k+" = "+fmt(ch[k]));}
+await DB.put("reglaj.py",new Blob([L.join("\n")+"\n"],{type:"text/plain"}));}
+function localLis(meta){const m=meta.slice().sort((a,b)=>b.t-a.t).map(x=>x.name);const ex=(n,r)=>r.test(n);
+const im=m.filter(n=>ex(n,/\.(png|jpe?g|webp)$/i));
+return {images:im.filter(n=>!/^(fon|entwo)/i.test(n)),wavs:m.filter(n=>ex(n,/\.(wav|mp3|m4a|ogg|aac|opus)$/i)),txts:m.filter(n=>ex(n,/\.txt$/i)),fons:im.filter(n=>/^fon/i.test(n))};}
+function majFlis(meta){const box=$("flis");box.innerHTML="";for(const x of meta.slice().sort((a,b)=>b.t-a.t)){const row=document.createElement("div");row.className="row";
+const sp=document.createElement("span");sp.style.flex="1";sp.textContent=x.name+" ("+Math.round((x.size||0)/1024)+" KB)";const b=document.createElement("button");b.textContent="✕";
+b.onclick=async()=>{await DB.del(x.name);await chajeTout();};row.appendChild(sp);row.appendChild(b);box.appendChild(row);}}
+async function exporte(){const names=["reglaj.py","calibrage.json","membres.json","duo.json"];let n=0;
+for(const nm of names){const r=await DB.get(nm);if(!r)continue;const u=URL.createObjectURL(r.blob);const a=document.createElement("a");a.href=u;a.download=nm;
+if(document.body)document.body.appendChild(a);a.click();if(a.remove)a.remove();n++;await new Promise(ok=>setTimeout(ok,500));}
+stat("Ekspòte "+n+" fichye (nan Download). Mete yo nan FOUDOLOSOPHIE_AI pou Pydroid3.");}
+async function chajeTout(){
+const j=await detect();
+try{S=Object.assign({},DEF,parseReglaj(await getTxt("reglaj.py")));}catch(e){S=Object.assign({},DEF);}
+CAL=await getJson("calibrage.json");MEMB=await getJson("membres.json");DUO=await getJson("duo.json");
+if(MODE==="server"&&j)LIS=j;else{let meta=[];try{meta=await DB.all();}catch(e){}LIS=localLis(meta);majFlis(meta);}
+$("locbox").style.display=MODE==="local"?"block":"none";
+const f=$("foto"),v=$("vwa"),pf=f.value,pv=v.value;
+f.innerHTML=LIS.images.map(n=>`<option>${n}</option>`).join("");if(LIS.images.includes(pf))f.value=pf;
+v.innerHTML='<option value="">(vwa otomatik)</option>'+LIS.wavs.map(n=>`<option>${n}</option>`).join("");if(LIS.wavs.includes(pv))v.value=pv;
+majPar();
+stat("Pare ("+(MODE==="server"?"sèvè Pydroid3":"app otonòm, stokaj telefòn lan")+"). Imaj: "+LIS.images.length+" | Odyo: "+LIS.wavs.length+(MODE==="local"&&!LIS.images.length?" — peze 📁 Ajoute fichye":""));}
+
+/* ---------- panèl paramèt ---------- */
+const PAR=[["Bouch","OUVRI","n",0.05,0.6,0.01],["Bouch","LARJ","n",0.5,2,0.05],["Bouch","AVANCE","n",-200,800,10],["Bouch","BOUCH_DEC","n",-300,600,10],
+["Bouch","BOUCH_FON","b"],["Bouch","LANG","b"],["Bouch","DAN","b"],["Bouch","FORM","b"],["Bouch","ADAPT","b"],["Bouch","REAKSYON","n",0.2,1,0.05],
+["Je","KLIYO_TAN","n",100,500,10],["Je","BLINK_MIN","n",500,5000,100],["Je","BLINK_MAX","n",800,8000,100],["Je","KLIYO_LAJ","n",0.5,2.5,0.1],["Je","KLIYO_WO","n",0.5,2.5,0.1],
+["Je","YEUX_DY","n",-0.2,0.2,0.01],["Je","YEUX_DEBUG","b"],["Je","KLIYO_TES","b"],
+["Tèt","ANGLE","n",0,5,0.1],["Tèt","NOD","n",0,5,0.1],
+["Min/pye","MEMBRE","b"],["Min/pye","MEMBRE_FOS","n",0,3,0.1],["Min/pye","MEMBRE_ALFA","n",60,255,5],["Min/pye","MEMBRE_LARJ","n",0.2,1,0.05],["Min/pye","MEMBRE_ANSANM","b"],
+["Min/pye","MEMBRE_MIWA","b"],["Min/pye","EMOSYON","s",["nomal","pe","kole","tris"]],["Min/pye","EMO_FOS","n",0,3,0.1],
+["Soutit","SOUTIT","b"],["Soutit","SOUTIT_GWOSE","n",30,90,2],["Soutit","SOUTIT_Y","n",0.1,0.95,0.01],["Soutit","SOUTIT_MO","n",1,8,1],["Soutit","SOUTIT_AVANCE","n",-300,900,10],["Soutit","SOUTIT_VIT","n",0.7,1.5,0.01],
+["Efè","AMBIANS","b"],["Efè","GRAIN","n",0,80,2],["Efè","VIGNET","n",0,255,5],["Efè","FLICK","b"],["Efè","FON","b"],["2 moun","DUO_REAKSYON","b"]];
+function buildPar(){const box=$("pbody");box.innerHTML="";const groups={};
+for(const p of PAR){const g=p[0];if(!groups[g]){const d=document.createElement("details");d.innerHTML="<summary>"+g+"</summary>";box.appendChild(d);groups[g]=d;}
+const row=document.createElement("div");row.className="par";const k=p[1];row.innerHTML="<label>"+k+"</label>";let inp;
+if(p[2]==="n"){inp=document.createElement("input");inp.type="range";inp.min=p[3];inp.max=p[4];inp.step=p[5];const o=document.createElement("output");
+inp.oninput=()=>{S[k]=parseFloat(inp.value);o.textContent=inp.value;changed[k]=S[k];};row.appendChild(inp);row.appendChild(o);inp._o=o;}
+else if(p[2]==="b"){inp=document.createElement("input");inp.type="checkbox";inp.onchange=()=>{S[k]=inp.checked;changed[k]=S[k];};row.appendChild(inp);}
+else{inp=document.createElement("select");inp.innerHTML=p[3].map(x=>"<option>"+x+"</option>").join("");inp.onchange=()=>{S[k]=inp.value;changed[k]=S[k];};row.appendChild(inp);}
+inp.dataset.k=k;groups[p[0]].appendChild(row);}}
+function majPar(){for(const e of $("pbody").querySelectorAll("[data-k]")){const k=e.dataset.k,v=S[k];if(e.type==="checkbox")e.checked=!!v;else{e.value=v;if(e._o)e._o.textContent=e.value;}}changed={};}
+$("bs").onclick=async()=>{try{await saveReglaj(changed);stat("Sove nan reglaj.py ("+Object.keys(changed).length+" valè)."+(MODE==="local"?" Peze ⬇ Ekspòte pou pase yo bay Pydroid3.":" Pydroid3 ap itilize yo tou."));changed={};}catch(e){stat(e.message,1);}};
+
+/* ---------- odyo ---------- */
+function ac(){if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume();return actx;}
+async function decodeWav(n){const ab=await getBin(n);
+return await new Promise((ok,ko)=>{const p=actx.decodeAudioData(ab,ok,ko);if(p&&p.catch)p.catch(ko);});}
+function analiz(buf){const sr=buf.sampleRate,step=Math.max(1,Math.floor(sr/30)),n=buf.length;
+const chs=[];for(let i=0;i<buf.numberOfChannels;i++)chs.push(buf.getChannelData(i));
+const nf=Math.ceil(n/step),amps=new Float32Array(nf),zs=new Float32Array(nf);
+for(let f=0;f<nf;f++){let a=0;const i0=f*step,i1=Math.min(n,i0+step);
+for(const c of chs){for(let i=i0;i<i1;i++){const v=Math.abs(c[i]);if(v>a)a=v;}}
+amps[f]=a;const c0=chs[0];let z=0,cnt=0,prev=null;
+for(let i=i0;i<i1;i+=3){const v=c0[i];if(prev!==null&&((prev<0)!==(v<0)))z++;prev=v;cnt++;}
+zs[f]=cnt>1?z/(cnt-1):0.3;}
+let top=0;for(let i=0;i<nf;i++)if(amps[i]>top)top=amps[i];top=top||1;
+const vals=[];for(let i=0;i<nf;i++)if(amps[i]>0.25*top)vals.push(zs[i]);vals.sort((a,b)=>a-b);
+const zhi=Math.max(vals.length?vals[Math.floor(0.9*(vals.length-1))]:0.3,0.02);
+return {amps,zs,top,zhi,nf};}
+function segman(amps,top,n){const thr=0.10*top;let runs=[],st=null;
+for(let i=0;i<amps.length;i++){const a=amps[i];if(a>thr&&st===null)st=i;else if(a<=thr&&st!==null){runs.push([st,i]);st=null;}}
+if(st!==null)runs.push([st,amps.length]);
+const mer=[];for(const r of runs){if(mer.length&&r[0]-mer[mer.length-1][1]<3)mer[mer.length-1][1]=r[1];else mer.push([r[0],r[1]]);}
+runs=mer.filter(r=>r[1]-r[0]>=3);
+while(runs.length>n&&runs.length>1){let bk=0,bg=1e9;for(let k=0;k<runs.length-1;k++){const g=runs[k+1][0]-runs[k][1];if(g<bg){bg=g;bk=k;}}
+runs[bk][1]=runs[bk+1][1];runs.splice(bk+1,1);}
+return runs;}
+function liLiy(txt){const out=[];for(const raw of txt.split(/\r?\n/)){const m=raw.match(/^\s*([12])\s*(?:\[([^\]]*)\])?\s*:\s*(.*\S)\s*$/);if(!m)continue;
+let e=(m[2]||"nomal").trim().toLowerCase().replace(/[èé]/g,"e").replace(/ò/g,"o");
+e=e.startsWith("pe")?"pe":e.startsWith("ko")?"kole":e.startsWith("tri")?"tris":"nomal";out.push({w:parseInt(m[1])-1,emo:e,txt:m[3]});}return out;}
+function sylCount(w){const m=w.toLowerCase().match(/[aeiouyàâäéèêëîïôöòùûü]+/g);return Math.max(1,m?m.length:0);}
+function soutitMo(words,amps,top){const loud=[];for(let i=0;i<amps.length;i++)if(amps[i]>0.12*top)loud.push(i);
+if(!words.length||!loud.length)return [];const N=loud.length;
+const tf=f=>f>=1?(loud[N-1]+1)*33:loud[Math.min(N-1,Math.floor(f*N))]*33;
+const pes=words.map(w=>3*sylCount(w)+1),tot=pes.reduce((a,b)=>a+b,0);let cum=0;const tm=[];
+for(const p of pes){tm.push([tf(cum/tot),tf((cum+p)/tot)]);cum+=p;}
+const n=Math.max(1,Math.floor(S.SOUTIT_MO)),out=[];
+for(let k=0;k<words.length;k+=n){const gt=tm.slice(k,k+n);out.push({t0:gt[0][0],t1:gt[gt.length-1][1]+250,words:words.slice(k,k+n),wt:gt.map(x=>x[0])});}
+for(let k=0;k<out.length-1;k++)out[k].t1=Math.min(out[k].t1,out[k+1].t0);return out;}
+
+/* ---------- jeometri ---------- */
+const clipRect=(x,y,w,h,W,H)=>{const x0=Math.max(0,x),y0=Math.max(0,y),x1=Math.min(W,x+w),y1=Math.min(H,y+h);return {x:x0,y:y0,w:Math.max(0,x1-x0),h:Math.max(0,y1-y0)};};
+const rgb=a=>"rgb("+a[0]+","+a[1]+","+a[2]+")";
+function ell(g,x,y,w,h,col){g.beginPath();g.ellipse(x+w/2,y+h/2,Math.max(0.5,w/2),Math.max(0.5,h/2),0,0,2*Math.PI);g.fillStyle=col;g.fill();}
+function loadImg(src){return new Promise((ok,ko)=>{const i=new Image();i.onload=()=>{if(src.startsWith("blob:"))URL.revokeObjectURL(src);ok(i);};i.onerror=()=>ko(new Error("Pa ka chaje imaj la"));i.src=src.startsWith("blob:")?src:src+(src.includes("?")?"&":"?")+"t="+Date.now();});}
+async function prepare(key){const im=await loadImg(await urlOf(key));const k=Math.min(720/im.width,1280/im.height);
+const iw=Math.max(1,Math.floor(im.width*k)),ih=Math.max(1,Math.floor(im.height*k));const bc=mk(iw,ih);const bg=bc.getContext("2d",{willReadFrequently:true});
+bg.drawImage(im,0,0,iw,ih);return {key,iw,ih,bc,bg,pos:[Math.floor((720-iw)/2),Math.floor((1280-ih)/2)]};}
+async function chajeFon(key){if(!S.FON)return null;const nom=key.replace(/\.[^.]+$/,"").toLowerCase();
+const c=LIS.fons.find(n=>n.toLowerCase().replace(/\.[^.]+$/,"")==="fon_"+nom)||LIS.fons.find(n=>n.toLowerCase().replace(/\.[^.]+$/,"")==="fon");
+if(!c)return null;try{return await loadImg(await urlOf(c));}catch(e){return null;}}
+
+function feLids(sc,eyes,d){const w=Math.max(16,Math.floor(0.55*d*S.KLIYO_LAJ)),h=Math.max(10,Math.floor(0.38*d*S.KLIYO_WO)),dy=Math.floor(S.YEUX_DY*d);const out=[];
+for(const [ex,ey] of eyes){const x=Math.floor(ex-w/2),y=Math.floor(ey-h/2+dy);let c=[0,0,0],n=0;
+for(const ox of [-Math.floor(w/3),0,Math.floor(w/3)]){for(const oy of [Math.floor(0.9*h),Math.floor(1.2*h)]){
+const px=Math.min(Math.max(x+Math.floor(w/2)+ox,0),sc.iw-1),py=Math.min(Math.max(y+oy,0),sc.ih-1);const q=sc.bg.getImageData(px,py,1,1).data;c[0]+=q[0];c[1]+=q[1];c[2]+=q[2];n++;}}
+const avg=[Math.floor(c[0]/n),Math.floor(c[1]/n),Math.floor(c[2]/n)];const patch=mk(w,h),pg=patch.getContext("2d");pg.fillStyle=rgb(avg);pg.fillRect(0,0,w,h);
+const y0=y+Math.floor(1.1*h),s=clipRect(x,y0,w,h,sc.iw,sc.ih);if(s.w>4&&s.h>4)pg.drawImage(sc.bc,s.x,s.y,s.w,s.h,s.x-x,s.y-y0,s.w,s.h);
+const mkk=mk(w,h),mg=mkk.getContext("2d");mg.filter="blur(2px)";mg.fillStyle="#fff";mg.beginPath();mg.ellipse(w/2,h/2,Math.max(1,w/2-3),h/2,0,0,2*Math.PI);mg.fill();
+pg.globalCompositeOperation="destination-in";pg.drawImage(mkk,0,0);pg.globalCompositeOperation="source-over";out.push({patch,x,y,w,h});}
+return out;}
+
+function feMembres(sc,list){if(!S.MEMBRE)return [];const out=[],cnt={};let n=0;
+for(const m of list){const tip=m.t||"min";const k=cnt[tip]||0;cnt[tip]=k+1;
+const px=m.p[0]*sc.iw,py=m.p[1]*sc.ih,ex=m.e[0]*sc.iw,ey=m.e[1]*sc.ih;const L=Math.max(20,Math.hypot(ex-px,ey-py));
+const rad=Math.max(14,Math.floor(S.MEMBRE_LARJ*L));const r=clipRect(Math.floor(Math.min(px,ex)-rad),Math.floor(Math.min(py,ey)-rad),
+Math.floor(Math.abs(px-ex)+2*rad),Math.floor(Math.abs(py-ey)+2*rad),sc.iw,sc.ih);if(r.w<8||r.h<8){n++;continue;}
+const patch=mk(r.w,r.h),pg=patch.getContext("2d");pg.drawImage(sc.bc,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+const mm=mk(r.w,r.h),mg=mm.getContext("2d");mg.filter="blur("+Math.max(1,Math.floor(S.MEMBRE_FLOU/2))+"px)";mg.strokeStyle="#fff";mg.fillStyle="#fff";
+mg.lineWidth=rad*2;mg.lineCap="round";const ax=px-r.x,ay=py-r.y,bx=ex-r.x,by=ey-r.y;mg.beginPath();mg.moveTo(ax,ay);mg.lineTo(bx,by);mg.stroke();
+pg.globalCompositeOperation="destination-in";pg.drawImage(mm,0,0);pg.globalCompositeOperation="source-over";
+out.push({t:tip,k,patch,piv:[ax,ay],pos:[px,py],ph:n*1.7});n++;}
+return out;}
+
+function emoVal(emo,t,ph){const k=S.EMO_FOS;
+if(emo==="pe"){const a=2.4*Math.sin(t*60+ph)+1.4*Math.sin(t*43+ph*2.1);return [a*k,1.8*k*Math.sin(t*55+ph*1.3),1.8*k*Math.sin(t*47+ph*0.7)];}
+if(emo==="kole"){const e=0.6+0.4*Math.sin(t*2.3+ph);return [4.0*k*e*Math.sin(t*30+ph),1.2*k*Math.sin(t*34+ph),0];}
+if(emo==="tris")return [(-5.0+0.8*Math.sin(t*9+ph))*k,0,2.0*k];return [0,0,0];}
+function drawMembres(g,mb,t,o,emo){if(emo==null)emo=S.EMOSYON;const f=S.MEMBRE_FOS,alfa=Math.max(0,Math.min(255,S.MEMBRE_ALFA))/255;
+for(const m of mb){const ph=S.MEMBRE_ANSANM?0:m.ph;const sg=(S.MEMBRE_MIWA&&m.k===1)?-1:1;let dy=0,ang;
+if(m.t==="pye"){const tap=Math.pow(Math.max(0,Math.sin(t*2.4+ph)),6);ang=(2.5*Math.sin(t*1.1+ph)+6.0*tap)*f;dy=-4.0*tap*f;}
+else ang=(4.0*Math.sin(t*1.4+ph)+o*9.0*Math.sin(t*6.0+ph))*f;
+let [ea,edx,edy]=emoVal(emo,t,m.ph);if(m.t==="pye"){ea*=0.5;edx*=0.5;edy*=0.5;}ang+=ea;dy+=edy;
+g.save();g.globalAlpha=alfa;g.translate(m.pos[0]+edx,m.pos[1]+dy);g.rotate(-ang*sg*Math.PI/180);g.drawImage(m.patch,-m.piv[0],-m.piv[1]);g.restore();}}
+
+function feMoun(sc,c){const iw=sc.iw,ih=sc.ih;const mx=Math.floor(c.m[0]*iw),my=Math.floor(c.m[1]*ih);
+const e1=[Math.floor(c.e1[0]*iw),Math.floor(c.e1[1]*ih)],e2=[Math.floor(c.e2[0]*iw),Math.floor(c.e2[1]*ih)];
+const d=Math.max(40,Math.hypot(e2[0]-e1[0],e2[1]-e1[1]));const JW=Math.floor(0.60*d),JH=Math.floor(0.95*d);
+const r=clipRect(mx-JW,my,2*JW,JH,iw,ih);const jaw=mk(r.w||1,r.h||1);if(r.w>0&&r.h>0)jaw.getContext("2d").drawImage(sc.bc,r.x,r.y,r.w,r.h,0,0,r.w,r.h);
+return {mx,my,r,jaw,MAXD:Math.max(8,Math.floor(S.OUVRI*d)),CW:Math.floor(0.50*d*S.LARJ),lids:feLids(sc,[e1,e2],d),mb:feMembres(sc,c.mb||[]),
+o:0,zn:0.4,picks:[],prevUp:false,b0:null,nb:600+Math.random()*1900,bl:200};}
+function majKliyo(p,ms){const tan=S.KLIYO_TAN;if(p.b0===null&&ms>=p.nb){p.b0=ms;p.bl=tan*0.8+Math.random()*tan*0.4;}
+let c=0;if(p.b0!==null){const u=(ms-p.b0)/p.bl;if(u>=1){p.b0=null;p.nb=ms+(Math.random()<0.25?140:S.BLINK_MIN+Math.random()*(S.BLINK_MAX-S.BLINK_MIN));}else c=Math.sin(Math.PI*u);}
+if(S.KLIYO_TES)c=(Math.floor(ms/900)%2===0)?1:0;return c;}
+function drawYeux(g,lids,closed){for(const L of lids){const hh=Math.floor(L.h*closed);if(hh>2){g.drawImage(L.patch,0,0,L.w,hh,L.x,L.y,L.w,hh);
+if(closed>0.45){g.strokeStyle="rgb(28,14,12)";g.lineWidth=3;g.beginPath();g.moveTo(L.x+0.1*L.w,L.y+hh);g.lineTo(L.x+0.9*L.w,L.y+hh);g.stroke();}}
+if(S.YEUX_DEBUG){g.strokeStyle="#f00";g.lineWidth=2;g.strokeRect(L.x,L.y,L.w,L.h);}}}
+function drawBouch(g,p,wm0){const dd=Math.floor(p.o*p.MAXD);
+if(dd>1&&S.BOUCH_FON){const wm=S.FORM?Math.floor(p.CW*(0.7+0.8*wm0)):p.CW,x0=p.mx-Math.floor(wm/2);
+ell(g,x0,p.my-2,wm,dd+6,rgb(S.BOUCH_KOUL));
+if(S.LANG&&dd>6)ell(g,p.mx-Math.floor(0.28*wm),p.my+Math.floor(dd*0.4),Math.floor(0.56*wm),Math.floor(dd*0.9),"rgb(165,65,75)");
+if(S.DAN&&dd>4){const th=Math.max(2,Math.floor(0.38*dd));g.save();g.beginPath();g.rect(x0,p.my-2,wm,th+2);g.clip();ell(g,x0+Math.floor(0.08*wm),p.my-2,Math.floor(0.84*wm),dd+6,"rgb(235,230,215)");g.restore();}}
+if(p.r.w>0&&p.r.h>0)g.drawImage(p.jaw,p.r.x,p.r.y+dd);}
+
+/* ---------- efè fim laterè ---------- */
+let AMB=null;
+function feAmb(){const vig=mk(720,1280),vg=vig.getContext("2d");const T=S.TEINT,a=Math.max(0,Math.min(255,S.VIGNET))/255;
+const gr=vg.createRadialGradient(360,640,120,360,640,820);gr.addColorStop(0,"rgba("+T[0]+","+T[1]+","+T[2]+",0)");gr.addColorStop(1,"rgba("+T[0]+","+T[1]+","+T[2]+","+a+")");vg.fillStyle=gr;vg.fillRect(0,0,720,1280);
+const grains=[];for(let k=0;k<5;k++){const g=mk(144,256),c=g.getContext("2d"),id=c.createImageData(144,256);for(let i=0;i<id.data.length;i+=4){id.data[i]=Math.random()*255;id.data[i+1]=Math.random()*255;id.data[i+2]=Math.random()*255;id.data[i+3]=255;}c.putImageData(id,0,0);grains.push(g);}
+return {vig,grains,nf:2000+Math.random()*3000,fu:0};}
+function drawAmb(ms){if(!S.AMBIANS||!AMB)return;if(S.GRAIN>0){cx.save();cx.imageSmoothingEnabled=false;cx.globalAlpha=Math.min(1,S.GRAIN/255);cx.drawImage(AMB.grains[Math.floor(Math.random()*5)],0,0,720,1280);cx.restore();}
+cx.drawImage(AMB.vig,0,0);
+if(S.FLICK){if(ms>=AMB.nf){AMB.fu=ms+40+Math.random()*90;AMB.nf=ms+2500+Math.random()*4500;}if(ms<AMB.fu){cx.save();cx.globalAlpha=(90+Math.random()*80)/255;cx.fillStyle="#000";cx.fillRect(0,0,720,1280);cx.restore();}}}
+
+/* ---------- soutit ---------- */
+function drawSout(words,cols){const size=S.SOUTIT_GWOSE*0.95;cx.save();cx.font="bold "+size+"px sans-serif";cx.textBaseline="top";cx.lineJoin="round";
+const sp=cx.measureText(" ").width,lh=size*1.12;const rows=[];let row=[],wd=0;
+words.forEach((w,i)=>{const ww=cx.measureText(w).width;if(row.length&&wd+sp+ww>660){rows.push([row,wd]);row=[];wd=0;}wd+=(row.length?sp:0)+ww;row.push([w,ww,cols[i]]);});if(row.length)rows.push([row,wd]);
+let y=1280*S.SOUTIT_Y;for(const [r,wd2] of rows){let x=(720-wd2)/2;for(const [w,ww,col] of r){cx.lineWidth=Math.max(4,size/6);cx.strokeStyle="#000";cx.strokeText(w,x,y);cx.fillStyle=col;cx.fillText(w,x,y);x+=ww+sp;}y+=lh;}cx.restore();}
+
+/* ---------- jwe ---------- */
+let rec=null,recChunks=[],recDest=null;
+function mimeRec(){const c=["video/mp4;codecs=avc1.42E01E,mp4a.40.2","video/mp4","video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"];
+for(const m of c){if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;}return "";}
+function startRec(nom){try{recDest=actx.createMediaStreamDestination();const st=new MediaStream([...cv.captureStream(30).getVideoTracks(),...recDest.stream.getAudioTracks()]);
+const mime=mimeRec();rec=new MediaRecorder(st,mime?{mimeType:mime,videoBitsPerSecond:4000000}:{videoBitsPerSecond:4000000});recChunks=[];
+rec.ondataavailable=e=>{if(e.data&&e.data.size)recChunks.push(e.data);};
+rec.onstop=()=>{const type=rec.mimeType||mime||"video/webm";const ext=type.includes("mp4")?"mp4":"webm";const b=new Blob(recChunks,{type});const u=URL.createObjectURL(b);
+$("lien").innerHTML='<a href="'+u+'" download="video_'+nom+'.'+ext+'">⬇ Telechaje videyo a ('+ext+', '+(b.size/1e6).toFixed(1)+' MB)</a>';stat("Videyo pare. Peze lyen an.");};
+rec.start(500);}catch(e){rec=null;recDest=null;stat("Pa ka anrejistre videyo: "+e.message,1);}}
+function stopAll(){playing=false;cancelAnimationFrame(raf);try{if(window._src)window._src.stop();}catch(e){}
+if(rec&&rec.state!=="inactive"){setTimeout(()=>{try{rec.stop();}catch(e){}},300);}$("bj").textContent="▶ Jwe";if(!$("st").className)stat("Fini.");}
+function defaultWav(key){const nom=key.replace(/\.[^.]+$/,"").toLowerCase();return LIS.wavs.find(n=>n.replace(/\.[^.]+$/,"").toLowerCase()===nom)||LIS.wavs[0]||"";}
+async function jwe(){if(playing){stopAll();return;}
+try{$("lien").innerHTML="";const key=$("foto").value,mode=$("mod").value;if(!key){stat("Pa gen foto nan FOUDOLOSOPHIE_AI.",1);return;}
+ac();stat("Ap prepare...");const sc=await prepare(key);const wn=$("vwa").value||defaultWav(key);if(!wn){stat("Pa gen odyo. Mete yon fichye WAV nan FOUDOLOSOPHIE_AI.",1);return;}
+const buf=await decodeWav(wn);const an=analiz(buf);const nom=key.replace(/\.[^.]+$/,"");
+let txt="";try{txt=await getTxt(nom+".txt");}catch(e){}
+let pers=[],liy=[],chunks=[],core=null,sub=null;
+if(mode==="1"){const c=CAL[key];if(!c){stat("Kalibre foto a dabò (bouton ⌖ Kalibre).",1);return;}
+pers=[feMoun(sc,{m:[c[0],c[1]],e1:[c[2],c[3]],e2:[c[4],c[5]],mb:MEMB[key]||[]})];
+if(S.SOUTIT&&txt.trim())chunks=soutitMo(txt.split(/\s+/).filter(Boolean),an.amps,an.top);}
+else{const d=DUO[key];if(!d||d.length<2){stat("Kalibre 2 moun nan foto a dabò (mòd 2 moun + ⌖ Kalibre).",1);return;}
+pers=d.map(c=>feMoun(sc,c));liy=liLiy(txt);if(!liy.length){stat("Mete "+nom+".txt ak liy '1: ...' ak '2: ...'.",1);return;}
+const runs=segman(an.amps,an.top,liy.length);const nf=an.nf;core=new Int16Array(nf).fill(-1);sub=new Int16Array(nf).fill(-1);
+runs.slice(0,liy.length).forEach((r,k)=>{for(let f=r[0];f<r[1];f++)core[f]=k;});sub.set(core);
+runs.slice(0,liy.length).forEach((r,k)=>{for(let f=Math.max(0,r[0]-3);f<r[0];f++)if(sub[f]===-1)sub[f]=k;for(let f=r[1];f<Math.min(nf,r[1]+15);f++)if(sub[f]===-1)sub[f]=k;});
+if(runs.length<liy.length)stat("Liy: "+liy.length+" men mwen jwenn sèlman "+runs.length+" segman. Fè poz ki pi long ant moun yo.",1);}
+const fon=await chajeFon(key);AMB=S.AMBIANS?feAmb():null;
+const fr=mk(sc.iw,sc.ih),fg=fr.getContext("2d");
+const src=actx.createBufferSource();src.buffer=buf;src.connect(actx.destination);
+if($("rec").checked){startRec(nom);if(recDest)src.connect(recDest);}
+window._src=src;const t0=actx.currentTime+0.15;src.start(t0);playing=true;$("bj").textContent="■ Stop";if(!$("st").className)stat("Ap jwe...");
+const off=mode==="1"?(S.SYNC_LIE?S.SOUTIT_AVANCE:S.AVANCE):(S.DUO_AVANCE!=null?S.DUO_AVANCE:S.SOUTIT_AVANCE);
+let nod=0,nodDir=1,lastNod=-1000,prevHi=false;
+const loop=()=>{if(!playing)return;const ms=Math.max(0,(actx.currentTime-t0)*1000);const t=ms/1000;
+const idx=Math.floor((ms+off+(mode==="1"?S.BOUCH_DEC:0))/33);if(idx>=an.nf+15){stopAll();return;}
+const ok=idx<an.nf,i=Math.max(0,Math.min(idx,an.nf-1)),a=ok?an.amps[i]/an.top:0;
+let sx=0,sy=0,ang=0,emos=[];
+if(mode==="1"){const p=pers[0];
+if(S.ADAPT){const up=a>0.35;if(up&&!p.prevUp)p.picks.push(ms);p.prevUp=up;p.picks=p.picks.filter(x=>ms-x<1500);
+const w=Math.max(0.35,Math.min(0.9,0.35+(p.picks.length/1.5-1.5)*0.15));p.o=Math.max(Math.min(1,a/0.7),p.o*(1-w));}
+else p.o=Math.max(Math.min(1,a/0.7),p.o*(1-S.REAKSYON));
+const zn=a>0.1?Math.min(1,an.zs[i]/an.zhi):0.4;p.zn=p.zn*0.6+zn*0.4;
+const hi=a>0.8;if(hi&&!prevHi&&ms-lastNod>450){nod=1;nodDir=-nodDir;lastNod=ms;}prevHi=hi;nod*=0.88;
+ang=(Math.sin(t*0.6)*1.0+Math.sin(t*1.7)*0.4)*S.ANGLE+nod*S.NOD*nodDir;sx=Math.sin(t*0.9)*3;sy=Math.sin(t*1.6)*3-p.o*3+nod*5;emos=[null];}
+else{const k=ok&&core[i]>=0?core[i]:-1;const qui=k>=0?liy[k].w:-1;const tgt=Math.min(1,a/0.7);
+pers.forEach((p,j)=>{p.o=j===qui?Math.max(tgt,p.o*0.5):p.o*0.5;const zn=a>0.1?Math.min(1,an.zs[i]/an.zhi):0.4;p.zn=p.zn*0.6+zn*0.4;});
+const ks=ok?sub[i]:-1;emos=pers.map((p,j)=>(ks>=0&&(j===liy[ks].w||S.DUO_REAKSYON))?liy[ks].emo:"nomal");}
+fg.clearRect(0,0,sc.iw,sc.ih);fg.drawImage(sc.bc,0,0);
+pers.forEach((p,j)=>drawMembres(fg,p.mb,t,p.o,emos[j]));
+pers.forEach(p=>{drawBouch(fg,p,p.zn);drawYeux(fg,p.lids,majKliyo(p,ms));});
+cx.fillStyle="#000";cx.fillRect(0,0,720,1280);
+if(fon)cx.drawImage(fon,-20-Math.trunc(sx*0.6),-35-Math.trunc(sy*0.6),760,1350);
+cx.save();cx.translate(sc.pos[0]+sc.iw/2+sx,sc.pos[1]+sc.ih/2+sy);cx.rotate(-ang*Math.PI/180);cx.drawImage(fr,-sc.iw/2,-sc.ih/2);cx.restore();
+if(S.SOUTIT){if(mode==="1"){const ts=Math.floor(ms*S.SOUTIT_VIT)+S.SOUTIT_AVANCE;const ch=chunks.find(c=>c.t0<=ts&&ts<c.t1);
+if(ch){let cur=0;ch.wt.forEach((w,q)=>{if(ts>=w)cur=q;});drawSout(ch.words,ch.words.map((w,q)=>rgb(q===cur?S.SOUTIT_AKTIF:S.SOUTIT_KOUL)));}}
+else{const ks=ok?sub[i]:-1;if(ks>=0){const w=liy[ks].txt.split(/\s+/);drawSout(w,w.map(()=>rgb(liy[ks].w===0?S.DUO_KOUL1:S.DUO_KOUL2)));}}}
+drawAmb(ms);raf=requestAnimationFrame(loop);};
+raf=requestAnimationFrame(loop);
+}catch(e){stat("Erè: "+e.message,1);stopAll();}}
+
+/* ---------- kalibrasyon ---------- */
+function kalSteps(mode){const face=(i,pre)=>[{k:"m",i,txt:pre+"BOUCH la (mitan)"},{k:"e1",i,txt:pre+"JE GOCH"},{k:"e2",i,txt:pre+"JE DWAT"}];
+const hand=(i,h,pre)=>[{k:"hp",i,h,opt:1,txt:pre+"MIN "+h+": PONYET la (ba wouj = sote)"},{k:"he",i,h,opt:1,txt:pre+"MIN "+h+": BOUT dwèt la"}];
+const foot=(h)=>[{k:"fp",h,opt:1,txt:"PYE "+h+": CHEVIY la (ba wouj = sote)"},{k:"fe",h,opt:1,txt:"PYE "+h+": BOUT zòtèy la"}];
+if(mode==="1")return [...face(0,""),...hand(0,1,""),...hand(0,2,""),...foot(1),...foot(2)];
+return [...face(0,"MOUN 1 (goch): "),...hand(0,1,"MOUN 1: "),...hand(0,2,"MOUN 1: "),...face(1,"MOUN 2 (dwat): "),...hand(1,1,"MOUN 2: "),...hand(1,2,"MOUN 2: ")];}
+async function startKal(){try{const key=$("foto").value;if(!key){stat("Pa gen foto.",1);return;}if(playing)stopAll();const sc=await prepare(key);kal={sc,key,mode:$("mod").value,steps:kalSteps($("mod").value),i:0,got:{},skipNext:false};drawKal();stat("Kalibrasyon: tape sou foto a.");}catch(e){stat("Erè: "+e.message,1);}}
+function drawKal(){const K=kal,sc=K.sc;cx.fillStyle="#000";cx.fillRect(0,0,720,1280);cx.drawImage(sc.bc,sc.pos[0],sc.pos[1]);
+for(const k in K.got){const q=K.got[k];cx.fillStyle="#ff0";cx.beginPath();cx.arc(q[0]+sc.pos[0],q[1]+sc.pos[1],9,0,7);cx.fill();}
+cx.fillStyle="#a00";cx.fillRect(0,0,720,150);cx.fillStyle="#fff";cx.font="bold 34px sans-serif";cx.textBaseline="top";
+if(K.i<K.steps.length){cx.fillText(K.steps[K.i].txt,14,20);cx.font="26px sans-serif";cx.fillText("Etap "+(K.i+1)+"/"+K.steps.length+(K.steps[K.i].opt?"   (tape ba wouj = SOTE)":""),14,80);}}
+cv.addEventListener("pointerdown",ev=>{if(!kal)return;const r=cv.getBoundingClientRect(),x=(ev.clientX-r.left)*720/r.width,y=(ev.clientY-r.top)*1280/r.height;const K=kal,st=K.steps[K.i];if(!st)return;
+if(y<150){if(st.opt){skipStep();}return;}
+K.got[K.i]=[x-K.sc.pos[0],y-K.sc.pos[1]];K.i++;drawKal();if(K.i>=K.steps.length)finKal();});
+function skipStep(){const K=kal,st=K.steps[K.i];const h=st.h,k0=st.k[0];while(K.i<K.steps.length&&K.steps[K.i].h===h&&K.steps[K.i].k[0]===k0&&K.steps[K.i].i===st.i)K.i++;drawKal();if(K.i>=K.steps.length)finKal();}
+async function finKal(){const K=kal;kal=null;const sc=K.sc,rel=q=>[q[0]/sc.iw,q[1]/sc.ih];const P={};K.steps.forEach((s,ix)=>{if(K.got[ix])P[ix]=K.got[ix];});
+try{const find=(k,i,h)=>{for(let ix=0;ix<K.steps.length;ix++){const s=K.steps[ix];if(s.k===k&&(i==null||s.i===i)&&(h==null||s.h===h))return P[ix];}return null;};
+const limbs=(t,i,kp,ke,hs)=>hs.map(h=>{const a=find(kp,i,h),b=find(ke,i,h);return a&&b?{t,p:rel(a),e:rel(b)}:null;}).filter(Boolean);
+if(K.mode==="1"){CAL[K.key]=[...rel(find("m",0)),...rel(find("e1",0)),...rel(find("e2",0))];
+MEMB[K.key]=[...limbs("min",0,"hp","he",[1,2]),...limbs("pye",null,"fp","fe",[1,2])];await postJson("calibrage.json",CAL);await postJson("membres.json",MEMB);}
+else{DUO[K.key]=[0,1].map(i=>({m:rel(find("m",i)),e1:rel(find("e1",i)),e2:rel(find("e2",i)),mb:limbs("min",i,"hp","he",[1,2])}));await postJson("duo.json",DUO);}
+stat("Kalibrasyon sove (menm fichye ak Pydroid3). Peze Jwe.");}catch(e){stat("Erè: "+e.message,1);}
+cx.fillStyle="#000";cx.fillRect(0,0,720,1280);cx.drawImage(sc.bc,sc.pos[0],sc.pos[1]);}
+
+$("badd").onclick=()=>$("fadd").click();$("bexp").onclick=()=>exporte().catch(e=>stat(e.message,1));
+$("fadd").onchange=async e=>{try{const fs=[...e.target.files];for(const f of fs)await DB.put(f.name,f);e.target.value="";await chajeTout();stat(fs.length+" fichye ajoute. Peze ⌖ Kalibre pou yon foto nouvo.");}catch(er){stat(er.message,1);}};
+$("bj").onclick=jwe;$("bk").onclick=startKal;$("br").onclick=()=>chajeTout().catch(e=>stat(e.message,1));
+buildPar();chajeTout().catch(e=>stat("Erè: "+e.message,1));
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script></body></html>
